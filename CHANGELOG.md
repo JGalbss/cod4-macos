@@ -3,6 +3,15 @@
 This file tracks notable changes to the native Apple Silicon macOS client.
 The project uses semantic versioning while the port is under active development.
 
+## Unreleased
+
+### Fixed
+
+- Blended detail-mapped materials in gamma space like the shipped shaders.
+  Plaster walls on Crossfire no longer turn black with red blotches.
+- Added the missing red dot sight shader. The lens is see-through again and
+  shows the dot instead of a black rectangle.
+
 ## 0.2.12 release candidate - 2026-09-09
 
 ### Fixed
