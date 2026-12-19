@@ -3,6 +3,12 @@
 This file tracks notable changes to the native Apple Silicon macOS client.
 The project uses semantic versioning while the port is under active development.
 
+## Unreleased
+
+### Fixed
+
+- Holding a letter key no longer opens the macOS accent picker over the game.
+
 ## 0.2.12 release candidate - 2026-09-09
 
 ### Fixed

@@ -437,6 +437,11 @@ int main(int argc, char **argv)
     std::printf("jgalbs cod4 native/arm64 starting  cmdline: '%s'\n", g_cmdline);
     std::fflush(stdout);
 
+    // Holding a letter key (A to strafe left) otherwise opens the macOS accent
+    // picker over the game.  SDL turns press-and-hold on when it registers the
+    // app, so this has to be its own hint, set before SDL_Init.
+    SDL_SetHint("SDL_MAC_PRESS_AND_HOLD", "0");
+
     // Video comes up on the main thread so the window server connection is owned here.
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO) != 0) {
         std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
