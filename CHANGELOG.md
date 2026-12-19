@@ -3,6 +3,14 @@
 This file tracks notable changes to the native Apple Silicon macOS client.
 The project uses semantic versioning while the port is under active development.
 
+## Unreleased
+
+### Fixed
+
+- World surfaces use the culling mode of their material. The hangar roofs on
+  Countdown and the wall between the arched windows on Crash no longer show
+  flickering blocks.
+
 ## 0.2.12 release candidate - 2026-09-09
 
 ### Fixed
