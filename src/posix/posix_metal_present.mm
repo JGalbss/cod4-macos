@@ -478,6 +478,7 @@ enum class WorldShaderMode : uint8_t
     SimpleFog,
     AddFog,
     Multiply,
+    ReflexSight,
 };
 
 struct alignas(16) MetalEffectParams
@@ -1659,6 +1660,8 @@ WorldShaderMode ShaderModeForMaterial(const Material *material)
     const char *const shader = PrimaryPixelShaderName(material);
     if (std::strcmp(shader, "mul.hlsl") == 0)
         return WorldShaderMode::Multiply;
+    if (std::strstr(shader, "reflexsight"))
+        return WorldShaderMode::ReflexSight;
     if (std::strstr(shader, "_add_fog"))
         return WorldShaderMode::AddFog;
     if (std::strstr(shader, "vertcol_simple_fog"))
@@ -2380,8 +2383,10 @@ void BindMaterialTextures(id<MTLRenderCommandEncoder> encoder, const GfxViewInfo
     id<MTLTexture> normal = TextureForMaterialSemantic(material, TS_NORMAL_MAP);
     id<MTLTexture> specular = TextureForMaterialSemantic(material, TS_SPECULAR_MAP);
     const MaterialTextureDef *const detailDef = MaterialTextureNamed(material, "detailMap");
+    // Detail maps are offsets around 0.5 rather than colors, so bind the stored
+    // values without an sRGB decode.
     id<MTLTexture> detail = detailDef && ImageForMaterialTextureDef(*detailDef)
-        ? TextureForImage(ImageForMaterialTextureDef(*detailDef)) : nil;
+        ? TextureForImage(ImageForMaterialTextureDef(*detailDef), true) : nil;
     id<MTLSamplerState> detailSampler = detailDef
         ? SamplerForState(detailDef->samplerState) : g_worldSampler;
     static const bool disableReflections =
@@ -3502,12 +3507,14 @@ void PrewarmWorldResources(const GfxWorld *world)
         {
             return;
         }
+        static const unsigned int detailMapHash = R_HashString("detailMap");
         for (int textureIndex = 0; textureIndex < material->textureCount; ++textureIndex)
         {
-            const GfxImage *const image =
-                ImageForMaterialTextureDef(material->textureTable[textureIndex]);
+            const MaterialTextureDef &def = material->textureTable[textureIndex];
+            const GfxImage *const image = ImageForMaterialTextureDef(def);
+            // BindMaterialTextures samples detail maps without an sRGB decode.
             if (image && image->mapType != MAPTYPE_CUBE)
-                TextureForImage(image);
+                TextureForImage(image, def.nameHash == detailMapHash);
         }
     };
 
@@ -5652,6 +5659,7 @@ id<MTLRenderPipelineState> MakeWorldStatePipeline(
     case WorldShaderMode::SimpleFog: fragmentName = @"world_simple_fog_fragment"; break;
     case WorldShaderMode::AddFog: fragmentName = @"world_add_fog_fragment"; break;
     case WorldShaderMode::Multiply: fragmentName = @"world_multiply_fragment"; break;
+    case WorldShaderMode::ReflexSight: fragmentName = @"reflex_sight_fragment"; break;
     default: break;
     }
     desc.fragmentFunction = [g_shaderLibrary newFunctionWithName:fragmentName];
@@ -6566,7 +6574,10 @@ fragment float4 world_fragment(WorldOut in [[stage_in]], texture2d<float> tex [[
     float4 color = baseColor * in.color;
     if ((material.flags & 128u) != 0u) {
         float3 detail = detailMap.sample(detailSmp, in.uv * material.detailScale.xy).rgb;
-        color.rgb = (baseColor.rgb + detail - 0.5) * in.color.rgb;
+        // The shipped *d0* shaders add the detail map around a 0.5 neutral in
+        // gamma space.  Doing the sum on linear colors turns surfaces black.
+        float3 encoded = linearToSrgb(baseColor.rgb) + detail - 0.5;
+        color.rgb = srgbToLinear(saturate(encoded)) * in.color.rgb;
     }
     if ((material.alphaTest == 1 && color.a <= (1.0 / 255.0)) ||
         (material.alphaTest == 2 && color.a >= 0.5) ||
@@ -6768,6 +6779,27 @@ fragment float4 world_multiply_fragment(WorldOut in [[stage_in]],
                                         sampler smp [[sampler(0)]]) {
     float3 multiplied = tex.sample(smp, in.uv).rgb * in.color.rgb;
     return float4(multiplied * in.color.a + (1.0 - in.color.a), 1.0);
+}
+
+// Direct translation of reflexsight.hlsl.  The dot is looked up by the angle
+// between the eye ray and the lens, masked by the lens pattern, and blended
+// premultiplied so that everything except the dot stays transparent.
+fragment float4 reflex_sight_fragment(WorldOut in [[stage_in]],
+                                      texture2d<float> dotMap [[texture(0)]],
+                                      texture2d<float> lensMap [[texture(7)]],
+                                      sampler dotSmp [[sampler(0)]],
+                                      sampler lensSmp [[sampler(3)]],
+                                      constant MaterialParams &material [[buffer(0)]]) {
+    float3 eye = normalize(in.worldPosition - material.cameraOrigin.xyz);
+    float3 N = normalize(in.normal);
+    float3 T = normalize(in.tangent);
+    float3 B = cross(N, T) * in.binormalSign;
+    float2 dotUv = float2(dot(B, eye), dot(T, eye)) * material.detailScale.xy + 0.5;
+    float intensity = linearToSrgb(dotMap.sample(dotSmp, dotUv).rgb).r
+                    * lensMap.sample(lensSmp, in.uv).r;
+    float3 encoded = float3(intensity, intensity - 0.2, intensity - 0.2)
+                   * float3(2.0, 1.2, 1.2);
+    return float4(srgbToLinear(saturate(encoded)), saturate(intensity * 1.2));
 }
 
 struct WaterParams {
