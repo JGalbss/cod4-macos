@@ -3371,6 +3371,11 @@ void EncodeWorld(id<MTLRenderCommandEncoder> encoder, const GfxViewInfo &view)
             continue;
         }
 
+        // Thin walls have an inner and an outer face in the same plane.  Drawing
+        // both makes them fight over the depth buffer, so honor the material.
+        SetCachedCullMode(encoder, CullModeForStateBits(
+            StateBitsForMaterial(surface.material).loadBits[0]));
+
         if (!BindWaterMaterial(encoder, view, surface.material, surface.reflectionProbeIndex))
         {
             SetMaterialPipeline(encoder, surface.material, false, false);
@@ -4011,7 +4016,8 @@ unsigned int EncodePlacedBrushModel(id<MTLRenderCommandEncoder> encoder,
 
         SetSceneDepthRange(encoder, false);
         SetMaterialPipeline(encoder, surface.material, true, false);
-        SetCachedCullMode(encoder, MTLCullModeNone);
+        SetCachedCullMode(encoder, CullModeForStateBits(
+            StateBitsForMaterial(surface.material).loadBits[0]));
         [encoder setVertexBuffer:g_worldVertexBuffer offset:0 atIndex:0];
         [encoder setVertexBytes:view.viewParms.viewProjectionMatrix.m
                          length:sizeof(view.viewParms.viewProjectionMatrix.m)
